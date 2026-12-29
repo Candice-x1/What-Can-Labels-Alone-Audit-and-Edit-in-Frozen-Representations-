@@ -1,32 +1,53 @@
-# What Can Labels Alone Audit and Edit in Frozen Representations? — Reproduction Package
+# What Can Labels Alone Audit and Edit in Frozen Representations?
 
-This repository contains the code for the paper
-*"What Can Labels Alone Audit and Edit in Frozen Representations?"* .
+Use Python 3.10 and install the dependencies with `python -m pip install -r requirements.txt`. Use a CUDA-enabled PyTorch installation for GPU extraction.
 
-## Repository layout
+## Frozen features
 
-| File | Purpose |
-|---|---|
-| `run_labelonly_workflow_full_v2_appendix.py` | Core implementation (operators, DMD fitting, probes) + full runner including appendix experiments and synthetic illustrations. Imported as a base module by the additional scripts. |
-| `run_labelonly_workflow_full_v1_multiseed.py` | Multi-seed runner for the main-text experiments (10 outer seeds): Table 1, Table 2, and Figure 1–4 inputs. |
-| `run_labelonly_workflow_full_multiseed.ps1` / `run_labelonly_workflow_full_appendix_multiseed.ps1` | PowerShell launchers (Windows); equivalent shell commands map one-to-one onto the argparse flags. |
-| `extract_feature_cache_clip.py` | Cache frozen CLIP ViT-B/32 features for CelebA / Waterbirds / PACS. |
-| `run_labelonly_additional_experiments.py` (+ `.ps1`) | additional experiments: stage-1 equivalence (DMD vs LDA/PLS), protected-deletion overlap, quotient/residual leakage decomposition, budgeted q-frontiers, alternative auditor probes (linear/quadratic/MLP), r/α sensitivity. |
-| `run_additional_q8_paired_bootstrap.py` | Two-level paired bootstrap CIs for the fixed-rank (q=8) editing results on the six vision settings. |
-| `run_civilcomments_balanced_audit.py` | CivilComments (frozen text representations): MLP auditor reduction, task retention, and paired bootstrap CIs. |
-| `build_civilcomments_frozen_cache.py` | Build CivilComments caches with sentence encoders (all-mpnet-base-v2, BGE-large-en-v1.5): fixed 40k/10k cohort, toxicity label, lexicon identity-mention attribute. |
-| `build_civilcomments_LLM_decoder_cache.py` | Build CivilComments caches with decoder-only LLMs (last non-padding token hidden state, e.g. Qwen2.5-1.5B). |
-| `run_additional_build_waterbirds_vlm_cache.py` | Cache frozen image features for larger vision backbones (OpenCLIP ViT-L/14). |
-| `run_labelonly_additional_frozen_exp2.ps1` | End-to-end CivilComments pipeline launcher (core 10-seed runs). |
+Place torchvision CelebA in `data/celeba`, Waterbirds images and metadata.csv in `data/waterbirds`, and the four PACS domain folders and splits/ in `data/pacs`. For PACS/ResNet-18, use the train and crossval lists for fitting and evaluation. Supply the four `*_test_kfold.txt` image lists to match the frozen encoder batch order (batch size 128, evaluation mode). Only crossval rows are saved for evaluation. With train and crossval lists alone, extraction batches the crossval images directly. Batch order can affect predictions near ties. The text scripts use Google Civil Comments.
 
->pip install -r requirements.txt
-## Environment
-Python >= 3.10
-numpy, pandas, scikit-learn, matplotlib
-torch, transformers, datasets, sentence-transformers, Pillow, tqdm, open_clip_torch, torchvision
+```sh
+python resnet_features.py data --output data
+python clip_features.py data
+python openclip_features.py --waterbirds_root data/waterbirds --batch_size 16
+python sentence_features.py --model_name sentence-transformers/all-mpnet-base-v2 --backbone_tag all_mpnet_base_v2
+python sentence_features.py --model_name BAAI/bge-large-en-v1.5 --backbone_tag bge_large_en_v1_5
+python decoder_features.py --model_name Qwen/Qwen2.5-1.5B --backbone_tag qwen2_5_1_5b_last --pooling last
+```
+
+Each encoder writes `data/feature_cache/{dataset}_{train|test}_{backbone}_pt1.npz` containing features X, task labels y and environment labels e. With existing features, start below.
+
+CelebA and Waterbirds use train for ResNet-18 and train plus validation for CLIP ViT-B/32. The source splits retain identical content across splits. Among CelebA test images, 11 match training files byte for byte (13 with validation included). In the sampled CivilComments cohorts, 28 test texts also occur in training.
+
+## Experiments
+
+Reference CPU settings for the cached-feature runs on Windows are 24 OpenBLAS threads and 32 OpenMP threads. Set `OPENBLAS_NUM_THREADS=24` and `OMP_NUM_THREADS=32` before launching Python. The runner uses one thread for PACS/ResNet-18. PCA after whitening and auditor scores can be sensitive to the numerical library and thread count.
+
+```sh
+python run.py --data data --out results
+```
+
+Use `--dataset`, `--backbone` or `--experiment` to select a subset.
+
+```sh
+python run.py --dataset pacs --backbone resnet18 --experiment main
+python run.py --dataset civilcomments --experiment paired
+python run.py --experiment synthetic
+```
+
+| Experiment | Paper |
+| --- | --- |
+| main | Tables 1–4 and Figure 2 |
+| paired | Tables 5–6, paired estimates and percentile intervals |
+| sensitivity | Table 6, rank, shrinkage and probe families |
+| diagnostics | Tables 7–11 and Figures 3–4 |
+| spectra | Figure 5 |
+| synthetic | Figure 6 |
+
+For Tables 1–4, use `main_seeds.csv` with `--experiment main` or `summary_seeds.csv` with the default run. CelebA, Waterbirds, and PACS/CLIP use per-seed values recorded to four decimal places. Compute the mean and sample standard deviation across the ten seeds, round each summary to four decimal places, then round to three for display. For PACS/ResNet-18, round the full-precision summaries directly to three decimal places. The CSV files retain full precision.
+
+For Table 5, use `seed_mean` (the mean across fitting seeds) for Qwen and `bootstrap_mean` (the mean across bootstrap draws) for the other three encoders. Use `lower` and `upper` for the 95% interval endpoints in all four rows.
 
 ## License
 
 MIT (code). Datasets and pretrained backbones retain their own licenses.
-
-
